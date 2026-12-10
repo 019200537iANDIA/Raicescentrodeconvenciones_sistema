@@ -29,7 +29,7 @@ class ClientResource extends Resource
 
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-user-group';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'Comercial';
+    protected static string | \UnitEnum | null $navigationGroup = 'Seguimiento de clientes y cotizaciones';
 
     protected static ?int $navigationSort = 1;
 

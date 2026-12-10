@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 72" role="img" aria-labelledby="title">
+  <title id="title">Centro de Convenciones Raíces</title>
+  <rect x="2" y="2" width="68" height="68" rx="18" fill="#b8860b"/>
+  <path d="M36 54V19m0 18c-11 0-17-7-17-17 10 0 17 6 17 17Zm0 7c11 0 17-7 17-17-10 0-17 6-17 17Z" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/>
+  <text x="84" y="31" fill="#29251e" font-family="Georgia,serif" font-size="21" font-weight="700">CENTRO DE CONVENCIONES</text>
+  <text x="84" y="57" fill="#9a6e08" font-family="Georgia,serif" font-size="23" font-weight="700" letter-spacing="2">RAÍCES</text>
+</svg>

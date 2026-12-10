@@ -20,12 +20,12 @@ class Quote extends Model
     protected static function booted(): void
     {
         static::creating(function (Quote $quote): void {
-            $quote->quote_number ??= 'COT-TMP-' . strtoupper(Str::random(12));
+            $quote->quote_number ??= 'COT-TMP-'.strtoupper(Str::random(12));
             $quote->created_by ??= auth()->id();
         });
 
         static::created(function (Quote $quote): void {
-            $quote->quote_number = 'COT-' . $quote->created_at->format('Y') . '-L' . strtoupper(base_convert((string) $quote->getKey(), 10, 36));
+            $quote->quote_number = 'COT-'.$quote->created_at->format('Y').'-L'.strtoupper(base_convert((string) $quote->getKey(), 10, 36));
             $quote->saveQuietly();
         });
     }
@@ -48,5 +48,10 @@ class Quote extends Model
     public function versions()
     {
         return $this->hasMany(QuoteVersion::class);
+    }
+
+    public function events()
+    {
+        return $this->hasMany(Event::class);
     }
 }

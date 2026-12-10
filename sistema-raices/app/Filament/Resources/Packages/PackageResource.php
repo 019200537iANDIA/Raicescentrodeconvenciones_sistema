@@ -27,7 +27,7 @@ class PackageResource extends Resource
     protected static ?string $pluralModelLabel = 'paquetes';
     protected static ?string $navigationLabel = 'Paquetes';
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-rectangle-stack';
-    protected static string | \UnitEnum | null $navigationGroup = 'Catálogo';
+    protected static string | \UnitEnum | null $navigationGroup = 'Cotizaciones y tarifas';
     protected static ?int $navigationSort = 2;
 
     public static function form(Schema $schema): Schema

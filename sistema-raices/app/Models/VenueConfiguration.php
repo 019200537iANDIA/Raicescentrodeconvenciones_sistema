@@ -12,4 +12,9 @@ class VenueConfiguration extends Model
     {
         return ['is_active' => 'boolean'];
     }
+
+    public function venues()
+    {
+        return $this->belongsToMany(Venue::class, 'venue_configuration_items');
+    }
 }

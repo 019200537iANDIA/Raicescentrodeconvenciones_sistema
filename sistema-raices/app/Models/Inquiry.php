@@ -43,4 +43,14 @@ class Inquiry extends Model
     {
         return $this->belongsTo(User::class, 'assigned_user_id');
     }
+
+    public function interactions()
+    {
+        return $this->hasMany(Interaction::class);
+    }
+
+    public function quotes()
+    {
+        return $this->hasMany(Quote::class);
+    }
 }

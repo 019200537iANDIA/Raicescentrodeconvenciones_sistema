@@ -7,6 +7,8 @@ use App\Models\Package;
 use App\Models\PackageService;
 use App\Models\Service;
 use App\Models\ServiceRate;
+use App\Models\Venue;
+use App\Models\VenueConfiguration;
 use Illuminate\Database\Seeder;
 
 class RaicesCatalogSeeder extends Seeder
@@ -15,6 +17,8 @@ class RaicesCatalogSeeder extends Seeder
 
     public function run(): void
     {
+        $this->seedVenueConfigurations();
+
         $eventNames = [
             'Bautizo', 'Quinceañera', 'Matrimonio', 'Graduación Universitaria', 'Baby Shower',
             'Corporativo', 'Graduación colegio inicial/primaria', 'Graduación colegio secundaria',
@@ -45,12 +49,15 @@ class RaicesCatalogSeeder extends Seeder
             ?string $replacesKey = null,
             bool $displayQuantity = true,
             array $eventRates = [],
-        ?float $initialQuantity = null,
+            ?float $initialQuantity = null,
         ) use (&$services, &$sort, $packages): Service {
-            $key = $category . '|' . $name;
-            $service = Service::query()->firstOrCreate(
+            $key = $category.'|'.$name;
+            // Refresh the catalog metadata when the seeder is run again. The old
+            // firstOrCreate left selection_group null on services created before
+            // menu groups were added, so the quote generator saw stale data.
+            $service = Service::query()->updateOrCreate(
                 ['name' => $name, 'category' => $category],
-                ['unit_label' => $unit, 'selection_group' => $selectionGroup, 'is_optional' => false, 'is_active' => true],
+                ['unit_label' => $unit, 'selection_group' => $selectionGroup],
             );
             $services[$key] = $service;
 
@@ -235,6 +242,63 @@ class RaicesCatalogSeeder extends Seeder
                 $add($item, $category, $price, $unit, $all, true, $menuRule,
                     str_starts_with($group, 'child_') ? $childEvents : [], $group);
             }
+        }
+    }
+
+    private function seedVenueConfigurations(): void
+    {
+        $venues = [
+            'AREA-VERDE' => Venue::query()->firstOrCreate(
+                ['code' => 'AREA-VERDE'],
+                ['name' => 'Área verde', 'venue_type' => 'area_verde', 'is_active' => true],
+            ),
+            'SALON-PRINCIPAL' => Venue::query()->firstOrCreate(
+                ['code' => 'SALON-PRINCIPAL'],
+                ['name' => 'Salón principal', 'venue_type' => 'salon_principal', 'is_active' => true],
+            ),
+            'MEDIO-SALON' => Venue::query()->firstOrCreate(
+                ['code' => 'MEDIO-SALON'],
+                ['name' => 'Medio salón', 'venue_type' => 'medio_salon', 'is_active' => true],
+            ),
+            'MEZANINE' => Venue::query()->firstOrCreate(
+                ['code' => 'MEZANINE'],
+                ['name' => 'Mezanine', 'venue_type' => 'mezanine', 'is_active' => true],
+            ),
+        ];
+
+        $configurations = [
+            [
+                'name' => 'Área verde + salón completo',
+                'description' => 'Uso del área verde y del salón principal completo.',
+                'venues' => ['AREA-VERDE', 'SALON-PRINCIPAL'],
+            ],
+            [
+                'name' => 'Área verde + salón completo + mezanine',
+                'description' => 'Uso del área verde, del salón principal completo y del mezanine.',
+                'venues' => ['AREA-VERDE', 'SALON-PRINCIPAL', 'MEZANINE'],
+            ],
+            [
+                'name' => 'Área verde + medio salón',
+                'description' => 'Uso del área verde y de medio salón principal.',
+                'venues' => ['AREA-VERDE', 'MEDIO-SALON'],
+            ],
+            [
+                'name' => 'Área verde solo',
+                'description' => 'Uso únicamente del área verde.',
+                'venues' => ['AREA-VERDE'],
+            ],
+        ];
+
+        foreach ($configurations as $configurationData) {
+            $configuration = VenueConfiguration::query()->firstOrCreate(
+                ['name' => $configurationData['name']],
+                ['description' => $configurationData['description'], 'is_active' => true],
+            );
+
+            $configuration->venues()->syncWithoutDetaching(array_map(
+                fn (string $code): int => $venues[$code]->id,
+                $configurationData['venues'],
+            ));
         }
     }
 }

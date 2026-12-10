@@ -23,7 +23,7 @@ class ServiceRateResource extends Resource
     protected static ?string $pluralModelLabel = 'tarifas de servicios';
     protected static ?string $navigationLabel = 'Tarifas';
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-banknotes';
-    protected static string | \UnitEnum | null $navigationGroup = 'Catálogo';
+    protected static string | \UnitEnum | null $navigationGroup = 'Cotizaciones y tarifas';
     protected static ?int $navigationSort = 3;
 
     public static function form(Schema $schema): Schema

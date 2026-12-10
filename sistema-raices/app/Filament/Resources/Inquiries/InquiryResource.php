@@ -25,7 +25,7 @@ class InquiryResource extends Resource
     protected static ?string $pluralModelLabel = 'consultas';
     protected static ?string $navigationLabel = 'Consultas';
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-chat-bubble-left-right';
-    protected static string | \UnitEnum | null $navigationGroup = 'Comercial';
+    protected static string | \UnitEnum | null $navigationGroup = 'Seguimiento de clientes y cotizaciones';
     protected static ?int $navigationSort = 2;
 
     public static function form(Schema $schema): Schema

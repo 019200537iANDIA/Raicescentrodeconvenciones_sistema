@@ -24,7 +24,7 @@ class EventTypeResource extends Resource
     protected static ?string $pluralModelLabel = 'tipos de evento';
     protected static ?string $navigationLabel = 'Tipos de evento';
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-sparkles';
-    protected static string | \UnitEnum | null $navigationGroup = 'Configuración';
+    protected static string | \UnitEnum | null $navigationGroup = 'Cotizaciones y tarifas';
     protected static ?int $navigationSort = 1;
 
     public static function form(Schema $schema): Schema

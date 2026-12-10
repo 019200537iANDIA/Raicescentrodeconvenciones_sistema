@@ -33,4 +33,19 @@ class Client extends Model
     {
         return $this->belongsTo(User::class, 'created_by');
     }
+
+    public function inquiries()
+    {
+        return $this->hasMany(Inquiry::class);
+    }
+
+    public function events()
+    {
+        return $this->hasMany(Event::class);
+    }
+
+    public function interactions()
+    {
+        return $this->hasManyThrough(Interaction::class, Inquiry::class, 'client_id', 'inquiry_id');
+    }
 }

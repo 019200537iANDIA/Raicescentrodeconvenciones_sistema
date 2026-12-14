@@ -307,6 +307,7 @@ class ImportLegacyQuotes extends Command
         $inquiry = $this->findOrCreateInquiry($client, $eventType, $record);
         $validUntil = $record['valid_until']->copy()->endOfDay();
         $quote = Quote::query()->create([
+            'client_id' => $client->id,
             'inquiry_id' => $inquiry->id,
             'event_type_id' => $eventType->id,
             'event_date' => $record['event_date']->toDateString(),

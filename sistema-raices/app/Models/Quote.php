@@ -8,7 +8,7 @@ use Illuminate\Support\Str;
 class Quote extends Model
 {
     protected $fillable = [
-        'inquiry_id', 'parent_quote_id', 'quote_number', 'event_type_id', 'event_date', 'total_attendees',
+        'client_id', 'inquiry_id', 'parent_quote_id', 'quote_number', 'event_type_id', 'event_date', 'total_attendees',
         'venue_configuration_id', 'adult_count', 'child_count', 'quote_status', 'created_by', 'deleted_by',
     ];
 
@@ -33,6 +33,11 @@ class Quote extends Model
     public function inquiry()
     {
         return $this->belongsTo(Inquiry::class);
+    }
+
+    public function client()
+    {
+        return $this->belongsTo(Client::class);
     }
 
     public function eventType()

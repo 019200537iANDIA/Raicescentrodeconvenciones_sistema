@@ -7,7 +7,7 @@ use App\Filament\Resources\Quotes\QuoteResource;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 
-class CreateQuote extends CreateRecord
+class CreateQuote extends \App\Filament\Resources\Pages\CreateRecord
 {
     protected static string $resource = QuoteResource::class;
 

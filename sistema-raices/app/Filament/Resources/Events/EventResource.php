@@ -58,7 +58,7 @@ class EventResource extends Resource
                         return;
                     }
 
-                    $set('client_id', $quote->inquiry?->client_id);
+                    $set('client_id', $quote->client_id ?? $quote->inquiry?->client_id);
                     $set('event_type_id', $quote->event_type_id);
                     $set('event_date', $quote->event_date?->toDateString());
                     $set('adult_count', $quote->adult_count);

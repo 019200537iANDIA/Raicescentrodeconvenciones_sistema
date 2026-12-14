@@ -39,6 +39,11 @@ class Client extends Model
         return $this->hasMany(Inquiry::class);
     }
 
+    public function quotes()
+    {
+        return $this->hasMany(Quote::class);
+    }
+
     public function events()
     {
         return $this->hasMany(Event::class);

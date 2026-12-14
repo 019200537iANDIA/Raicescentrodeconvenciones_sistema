@@ -6,7 +6,7 @@ use App\Filament\Resources\Clients\ClientResource;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 
-class EditClient extends EditRecord
+class EditClient extends \App\Filament\Resources\Pages\EditRecord
 {
     protected static string $resource = ClientResource::class;
 

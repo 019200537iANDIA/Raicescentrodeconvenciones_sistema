@@ -6,7 +6,7 @@ use App\Filament\Resources\Quotes\QuoteResource;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 
-class EditQuote extends EditRecord
+class EditQuote extends \App\Filament\Resources\Pages\EditRecord
 {
     protected static string $resource = QuoteResource::class;
 

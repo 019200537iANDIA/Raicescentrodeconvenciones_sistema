@@ -14,7 +14,6 @@ class QuotesByStatusChart extends ApexChartWidget
     protected function getOptions(): array
     {
         $labels = [
-            'borrador' => 'Borrador',
             'enviada' => 'Enviada',
             'aceptada' => 'Aceptada',
             'rechazada' => 'Rechazada',
@@ -25,6 +24,7 @@ class QuotesByStatusChart extends ApexChartWidget
 
         $counts = DB::table('quotes')
             ->whereNull('deleted_at')
+            ->where('quote_status', '!=', 'borrador')
             ->select('quote_status', DB::raw('COUNT(*) as total'))
             ->groupBy('quote_status')
             ->pluck('total', 'quote_status');

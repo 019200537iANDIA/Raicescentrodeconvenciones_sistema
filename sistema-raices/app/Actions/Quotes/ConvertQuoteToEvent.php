@@ -20,7 +20,7 @@ class ConvertQuoteToEvent
         try {
             return DB::transaction(function () use ($quote, $holdDays): Event {
                 $lockedQuote = Quote::query()
-                    ->with(['inquiry.client', 'eventType', 'venueConfiguration', 'versions' => fn ($query) => $query->where('is_current', true)])
+                    ->with(['client', 'inquiry.client', 'eventType', 'venueConfiguration', 'versions' => fn ($query) => $query->where('is_current', true)])
                     ->lockForUpdate()
                     ->findOrFail($quote->id);
                 $version = $lockedQuote->versions->first();
@@ -43,7 +43,7 @@ class ConvertQuoteToEvent
                 }
 
                 $event = Event::query()->create([
-                    'client_id' => $lockedQuote->inquiry->client_id,
+                    'client_id' => $lockedQuote->client_id ?? $lockedQuote->inquiry?->client_id,
                     'quote_id' => $lockedQuote->id,
                     'quote_version_id' => $version->id,
                     'event_type_id' => $lockedQuote->event_type_id,

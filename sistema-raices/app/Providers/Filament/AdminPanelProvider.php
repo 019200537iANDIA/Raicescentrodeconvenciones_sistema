@@ -13,6 +13,8 @@ use Asignua\FilamentThemes\Themes\Nord;
 use Asignua\FilamentThemes\Themes\Ocean;
 use Asignua\FilamentThemes\Themes\Sunset;
 use Asignua\FilamentThemes\ThemesPlugin;
+use Filament\Actions\CreateAction;
+use Filament\Actions\EditAction;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -21,6 +23,7 @@ use Filament\Navigation\NavigationGroup;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\Support\Enums\Width;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -32,12 +35,19 @@ use Saade\FilamentFullCalendar\FilamentFullCalendarPlugin;
 
 class AdminPanelProvider extends PanelProvider
 {
+    public function boot(): void
+    {
+        CreateAction::configureUsing(fn (CreateAction $action) => $action->successNotificationTitle('Se guardó exitosamente'));
+        EditAction::configureUsing(fn (EditAction $action) => $action->successNotificationTitle('Se guardó exitosamente'));
+    }
+
     public function panel(Panel $panel): Panel
     {
         return $panel
             ->default()
             ->id('admin')
             ->path('admin')
+            ->maxContentWidth(Width::Full)
             ->brandName('Centro de Convenciones Raíces')
             ->brandLogo(asset('images/raices-logo.svg'))
             ->brandLogoHeight('2.5rem')

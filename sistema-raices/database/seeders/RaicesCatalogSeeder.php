@@ -78,7 +78,7 @@ class RaicesCatalogSeeder extends Seeder
                 $sort++;
                 $replaceId = $replacesKey ? ($services[$replacesKey]->id ?? null) : null;
                 $isOptional = is_array($optional) ? (bool) ($optional[$packageKey] ?? false) : $optional;
-                PackageService::firstOrCreate(
+                PackageService::updateOrCreate(
                     ['package_id' => $packages[$packageKey]->id, 'service_id' => $service->id],
                     [
                         'default_quantity' => $initialQuantity ?? match ($quantityRule) {
@@ -170,7 +170,7 @@ class RaicesCatalogSeeder extends Seeder
             ['service_id' => $youth->id, 'package_id' => $packages['premium']->id, 'event_type_id' => null, 'valid_from' => self::VALID_FROM],
             ['currency_code' => 'PEN', 'amount' => 900, 'valid_until' => null],
         );
-        PackageService::firstOrCreate(
+        PackageService::updateOrCreate(
             ['package_id' => $packages['premium']->id, 'service_id' => $youth->id],
             ['default_quantity' => 1, 'is_optional' => false, 'quantity_rule' => 'fixed', 'event_type_names' => [
                 'Quinceañera', 'Matrimonio', 'Graduación colegio inicial/primaria', 'Graduación colegio secundaria',

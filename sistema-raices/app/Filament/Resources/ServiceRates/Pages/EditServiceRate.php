@@ -6,7 +6,7 @@ use App\Filament\Resources\ServiceRates\ServiceRateResource;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 
-class EditServiceRate extends EditRecord
+class EditServiceRate extends \App\Filament\Resources\Pages\EditRecord
 {
     protected static string $resource = ServiceRateResource::class;
 

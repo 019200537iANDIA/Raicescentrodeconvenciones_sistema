@@ -6,7 +6,7 @@ use App\Filament\Resources\Inquiries\InquiryResource;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 
-class EditInquiry extends EditRecord
+class EditInquiry extends \App\Filament\Resources\Pages\EditRecord
 {
     protected static string $resource = InquiryResource::class;
 

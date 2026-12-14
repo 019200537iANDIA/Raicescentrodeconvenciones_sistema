@@ -12,6 +12,7 @@ use App\Support\Quotes\AttendeeRules;
 use App\Support\Quotes\WeekdayPromotion;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -118,29 +119,236 @@ class CreateQuoteVersionFromCatalog
     }
 
     /**
-     * @return array<string, array<int, string>>
+     * @return array<int, string>
      */
     public function optionalServiceOptions(?int $packageId, ?int $eventTypeId, ?string $eventDate): array
+    {
+        return collect($this->optionalServiceOptionGroups($packageId, $eventTypeId, $eventDate))
+            ->flatMap(fn (array $options): array => $options)
+            ->all();
+    }
+
+    /**
+     * @return array<string, array<int, string>>
+     */
+    public function optionalServiceOptionGroups(?int $packageId, ?int $eventTypeId, ?string $eventDate): array
     {
         if (! $packageId || ! $eventTypeId) {
             return [];
         }
 
         $usesAdultChildDistribution = $this->requiresAdultChildDistribution($eventTypeId);
+        $eventDate ??= now()->toDateString();
+        $groups = [];
 
-        return $this->applicablePackageServices($packageId, $eventTypeId)
-            ->filter(fn (PackageService $item): bool => $item->is_optional)
-            ->filter(fn (PackageService $item): bool => $this->rateFor(
-                $item->service,
-                $packageId,
-                $eventTypeId,
-                $eventDate ?? now()->toDateString(),
-            ) !== null)
-            ->groupBy(fn (PackageService $item): string => $this->categoryLabel($item->service->category, $usesAdultChildDistribution))
-            ->map(fn (Collection $items): array => $items->mapWithKeys(fn (PackageService $item): array => [
-                $item->service_id => $item->service->name.' ('.$item->service->unit_label.')',
-            ])->all())
-            ->all();
+        foreach ($this->applicablePackageServices($packageId, $eventTypeId)->where('is_optional', true) as $item) {
+            $rate = $this->rateFor($item->service, $packageId, $eventTypeId, $eventDate);
+
+            if (! $rate) {
+                continue;
+            }
+
+            $category = $this->categoryLabel($item->service->category, $usesAdultChildDistribution);
+            $groups[$category][$item->service_id] = $item->service->name.' ('.$item->service->unit_label.') · S/ '.number_format((float) $rate->amount, 2);
+        }
+
+        foreach ($groups as &$options) {
+            uasort($options, fn (string $first, string $second): int => strnatcasecmp($first, $second));
+        }
+        unset($options);
+
+        uksort($groups, fn (string $first, string $second): int => $this->categoryOrder($first) <=> $this->categoryOrder($second));
+
+        return $groups;
+    }
+
+    /**
+     * @return array<int, array{item: PackageService, rate: ?ServiceRate, quantity: float, quantity_editable: bool}>
+     */
+    public function packageServiceFormOptions(
+        ?int $packageId,
+        ?int $eventTypeId,
+        ?string $eventDate,
+        int $totalAttendees,
+        int $adultCount,
+        int $childCount,
+    ): array {
+        if (! $packageId || ! $eventTypeId) {
+            return [];
+        }
+
+        $allItems = $this->applicablePackageServices($packageId, $eventTypeId);
+        $includedItems = $this->removeReplacedServices($allItems->filter(fn (PackageService $item): bool => ! $item->is_optional));
+        $replacedByIncluded = $includedItems->pluck('replaces_service_id')->filter()->map(fn (mixed $id): int => (int) $id);
+        $optionalItems = $allItems->filter(fn (PackageService $item): bool => $item->is_optional
+            && ! $replacedByIncluded->contains((int) $item->service_id));
+        $items = $includedItems->concat($optionalItems)->unique('service_id')->values();
+        $eventType = EventType::query()->find($eventTypeId);
+        $quote = new Quote([
+            'event_date' => $eventDate ?? now()->toDateString(),
+            'total_attendees' => $totalAttendees,
+            'adult_count' => $adultCount,
+            'child_count' => $childCount,
+        ]);
+        $quote->setRelation('eventType', $eventType);
+        $hasValidAttendeeCounts = $totalAttendees > 0
+            && (! AttendeeRules::usesAdultChildDistribution($eventType?->name) || $adultCount + $childCount === $totalAttendees);
+
+        $items = $items->sort(function (PackageService $first, PackageService $second): int {
+            $firstCategory = $this->categoryLabel($first->service->category, true);
+            $secondCategory = $this->categoryLabel($second->service->category, true);
+
+            return ($this->categoryOrder($firstCategory) <=> $this->categoryOrder($secondCategory))
+                ?: strnatcasecmp($first->service->name, $second->service->name);
+        })->values();
+
+        return $items->map(function (PackageService $item) use ($packageId, $eventTypeId, $eventDate, $quote, $hasValidAttendeeCounts): array {
+            $rate = $this->rateFor($item->service, $packageId, $eventTypeId, $eventDate ?? now()->toDateString());
+            $quantityNeedsAttendees = in_array($item->quantity_rule, ['per_person', 'per_adult', 'per_child', 'tables_of_10', 'staff_per_50'], true);
+            $quantity = $quantityNeedsAttendees && ! $hasValidAttendeeCounts
+                ? (float) ($item->default_quantity ?? 1)
+                : $this->quantityFor($item, $quote);
+
+            return [
+                'item' => $item,
+                'rate' => $rate,
+                'quantity' => $quantity,
+                'quantity_editable' => $item->quantity_rule !== 'fixed' || $item->display_quantity,
+            ];
+        })->all();
+    }
+
+    /**
+     * @param  array<int, int|string>  $selectedServiceIds
+     * @param  array<int|string, array{selected?: mixed, quantity?: mixed, unit_price?: mixed}>  $catalogOverrides
+     * @return array{lines: array<int, array{name: string, category: string, selection_group: ?string, included: bool, selected: bool, quantity: ?float, unit_price: ?float, total: ?float}>, pricing_ready: bool, subtotal: ?float, discount: ?float, total: ?float, advance: ?float, per_adult: ?float, per_child: ?float, missing_rates: array<int, string>}
+     */
+    public function quotePreview(
+        ?int $packageId,
+        ?int $eventTypeId,
+        ?string $eventDate,
+        int $totalAttendees,
+        int $adultCount,
+        int $childCount,
+        array $selectedServiceIds,
+        ?float $promotionPercent,
+        float $advancePercent,
+        array $catalogOverrides = [],
+    ): array {
+        $empty = ['lines' => [], 'pricing_ready' => false, 'subtotal' => null, 'discount' => null, 'total' => null, 'advance' => null, 'per_adult' => null, 'per_child' => null, 'missing_rates' => []];
+
+        if (! $packageId || ! $eventTypeId) {
+            return $empty;
+        }
+
+        $selectedIds = collect($selectedServiceIds)->map(fn (mixed $id): int => (int) $id);
+        $availableItems = $this->applicablePackageServices($packageId, $eventTypeId);
+        $selectedItems = $availableItems->filter(function (PackageService $item) use ($selectedIds, $catalogOverrides): bool {
+            $override = $catalogOverrides[$item->service_id] ?? $catalogOverrides[(string) $item->service_id] ?? null;
+
+            return is_array($override) && array_key_exists('selected', $override)
+                ? (bool) $override['selected']
+                : (! $item->is_optional || $selectedIds->contains((int) $item->service_id));
+        });
+        $selectedItems = $this->removeReplacedServices($selectedItems);
+        $replacedBySelectedItems = $selectedItems->pluck('replaces_service_id')->filter()->map(fn (mixed $id): int => (int) $id);
+        $unselectedOptions = $availableItems
+            ->filter(fn (PackageService $item): bool => $item->is_optional
+                && ! $selectedItems->contains(fn (PackageService $selectedItem): bool => (int) $selectedItem->service_id === (int) $item->service_id)
+                && ! $replacedBySelectedItems->contains((int) $item->service_id));
+        $items = $selectedItems->concat($unselectedOptions)->unique('service_id')->values();
+        $eventType = EventType::query()->find($eventTypeId);
+        $usesAdultChildDistribution = AttendeeRules::usesAdultChildDistribution($eventType?->name);
+        $hasValidAttendeeCounts = $totalAttendees > 0
+            && (! $usesAdultChildDistribution || ($adultCount + $childCount === $totalAttendees));
+        $pricingReady = $hasValidAttendeeCounts && filled($eventDate);
+        $quote = new Quote([
+            'event_date' => $eventDate ?? now()->toDateString(),
+            'total_attendees' => $totalAttendees,
+            'adult_count' => $adultCount,
+            'child_count' => $childCount,
+        ]);
+        $quote->setRelation('eventType', $eventType);
+        $lines = [];
+        $missingRates = [];
+
+        foreach ($items as $item) {
+            $override = $catalogOverrides[$item->service_id] ?? $catalogOverrides[(string) $item->service_id] ?? [];
+            $selected = is_array($override) && array_key_exists('selected', $override)
+                ? (bool) $override['selected']
+                : (! $item->is_optional || $selectedIds->contains((int) $item->service_id));
+            $rate = $this->rateFor($item->service, $packageId, $eventTypeId, $eventDate ?? now()->toDateString());
+
+            if (! $rate && blank($override['unit_price'] ?? null)) {
+                if ($selected) {
+                    $missingRates[] = $item->service->name;
+                }
+            }
+
+            $quantityNeedsAttendeeCount = in_array($item->quantity_rule, ['per_person', 'per_adult', 'per_child', 'tables_of_10', 'staff_per_50'], true);
+            $quantity = filled($override['quantity'] ?? null)
+                ? (float) $override['quantity']
+                : (($quantityNeedsAttendeeCount && ! $hasValidAttendeeCounts) ? null : $this->quantityFor($item, $quote));
+            $unitPrice = filled($override['unit_price'] ?? null)
+                ? (float) $override['unit_price']
+                : ($rate ? (float) $rate->amount : null);
+            $lines[] = [
+                'category' => $this->categoryLabel($item->service->category, $usesAdultChildDistribution),
+                'name' => $item->service->name,
+                'selection_group' => $item->service->selection_group,
+                'included' => ! $item->is_optional,
+                'selected' => $selected,
+                'quantity' => $quantity,
+                'unit_price' => $unitPrice,
+                'total' => ($quantity !== null && $unitPrice !== null) ? round($quantity * $unitPrice, 2) : null,
+            ];
+        }
+
+        usort($lines, fn (array $first, array $second): int => ($this->categoryOrder($first['category']) <=> $this->categoryOrder($second['category']))
+            ?: strnatcasecmp($first['name'], $second['name']));
+        if (! $pricingReady || $missingRates !== []) {
+            return [
+                'lines' => $lines,
+                'pricing_ready' => false,
+                'subtotal' => null,
+                'discount' => null,
+                'total' => null,
+                'advance' => null,
+                'per_adult' => null,
+                'per_child' => null,
+                'missing_rates' => $missingRates,
+            ];
+        }
+
+        $selectedLines = array_values(array_filter($lines, fn (array $line): bool => $line['selected']));
+        $subtotal = round(array_sum(array_map(fn (array $line): float => (float) $line['total'], $selectedLines)), 2);
+        $discount = 0.0;
+        if ($promotionPercent !== null && $promotionPercent >= 20 && $promotionPercent <= 30 && strtotime($eventDate) !== false
+            && in_array((int) date('N', strtotime($eventDate)), [1, 2, 3, 4], true)) {
+            $discount = app(WeekdayPromotion::class)->amount($subtotal, $promotionPercent);
+        }
+        $total = max(0, round($subtotal - $discount, 2));
+        $adultMenuTotal = array_sum(array_map(fn (array $line): float => str_starts_with((string) $line['selection_group'], 'adult_') ? (float) $line['total'] : 0.0, $selectedLines));
+        $childMenuTotal = array_sum(array_map(fn (array $line): float => str_starts_with((string) $line['selection_group'], 'child_') ? (float) $line['total'] : 0.0, $selectedLines));
+        $sharedPerPerson = max(0, $total - $adultMenuTotal - $childMenuTotal) / max(1, $totalAttendees);
+        $perAdult = $usesAdultChildDistribution
+            ? ($adultCount > 0 ? round($sharedPerPerson + ($adultMenuTotal / $adultCount), 2) : null)
+            : round($total / $totalAttendees, 2);
+        $perChild = $usesAdultChildDistribution && $childCount > 0
+            ? round($sharedPerPerson + ($childMenuTotal / $childCount), 2)
+            : null;
+
+        return [
+            'lines' => $lines,
+            'pricing_ready' => true,
+            'subtotal' => $subtotal,
+            'discount' => $discount,
+            'total' => $total,
+            'advance' => round($total * $advancePercent / 100, 2),
+            'per_adult' => $perAdult,
+            'per_child' => $perChild,
+            'missing_rates' => $missingRates,
+        ];
     }
 
     public function create(array $data): Quote
@@ -151,10 +359,8 @@ class CreateQuoteVersionFromCatalog
         $promotionPercent = filled($data['promotion_percent'] ?? null) ? (float) $data['promotion_percent'] : null;
         $totalAttendees = (int) ($data['total_attendees'] ?? 0);
         $usesAdultChildDistribution = $this->requiresAdultChildDistribution($eventTypeId);
-        $selectedServiceIds = collect($data['selected_service_ids'] ?? [])
-            ->map(fn (mixed $serviceId): int => (int) $serviceId)
-            ->unique()
-            ->values();
+        $selectedServiceIds = $this->selectedServiceIdsFromData($data);
+        $catalogOverrides = (array) ($data['catalog_items'] ?? []);
 
         if ($advancePercent < 10 || $advancePercent > 30) {
             throw ValidationException::withMessages([
@@ -193,23 +399,24 @@ class CreateQuoteVersionFromCatalog
             ]);
         }
 
-        $selectedItems = $items->filter(fn (PackageService $item): bool => ! $item->is_optional || $selectedServiceIds->contains((int) $item->service_id)
-        );
+        $selectedItems = $items->filter(function (PackageService $item) use ($selectedServiceIds, $catalogOverrides): bool {
+            $override = $catalogOverrides[$item->service_id] ?? $catalogOverrides[(string) $item->service_id] ?? null;
+
+            return is_array($override) && array_key_exists('selected', $override)
+                ? (bool) $override['selected']
+                : (! $item->is_optional || $selectedServiceIds->contains((int) $item->service_id));
+        });
 
         $selectedItems = $this->removeReplacedServices($selectedItems);
-        $this->validateMenuSelections(
-            $items,
-            $selectedItems,
-            (int) ($data['child_count'] ?? 0),
-            $usesAdultChildDistribution,
-        );
+        $this->validateSingleChoiceMenus($selectedItems);
 
-        unset($data['package_id'], $data['advance_percent'], $data['selected_service_ids'], $data['promotion_percent']);
+        $data['quote_status'] = 'enviada';
+        unset($data['package_id'], $data['advance_percent'], $data['selected_service_ids'], $data['selected_service_groups'], $data['catalog_items'], $data['promotion_percent']);
 
-        return DB::transaction(function () use ($data, $packageId, $eventTypeId, $advancePercent, $selectedItems, $promotionPercent): Quote {
+        return DB::transaction(function () use ($data, $packageId, $eventTypeId, $advancePercent, $selectedItems, $promotionPercent, $catalogOverrides): Quote {
             $quote = Quote::query()->create($data);
 
-            $version = $this->createCatalogVersion($quote, $packageId, $eventTypeId, $advancePercent, $selectedItems);
+            $version = $this->createCatalogVersion($quote, $packageId, $eventTypeId, $advancePercent, $selectedItems, null, $catalogOverrides);
             if ($promotionPercent !== null) {
                 $this->applyWeekdayPromotion($version, $promotionPercent, $quote->event_date?->toDateString());
             }
@@ -226,11 +433,7 @@ class CreateQuoteVersionFromCatalog
         $eventTypeId = (int) ($quote->event_type_id ?? 0);
         $advancePercent = (float) ($data['advance_percent'] ?? 0);
         $promotionPercent = filled($data['promotion_percent'] ?? null) ? (float) $data['promotion_percent'] : null;
-        $selectedServiceIds = collect($data['selected_service_ids'] ?? [])
-            ->map(fn (mixed $serviceId): int => (int) $serviceId)
-            ->unique()
-            ->values();
-        $usesAdultChildDistribution = AttendeeRules::usesAdultChildDistribution($quote->eventType?->name);
+        $selectedServiceIds = $this->selectedServiceIdsFromData($data);
         $adjustmentType = $data['adjustment_type'] ?? null;
         $adjustmentAmount = round((float) ($data['adjustment_amount'] ?? 0), 2);
         $adjustmentReason = trim((string) ($data['adjustment_reason'] ?? ''));
@@ -274,8 +477,7 @@ class CreateQuoteVersionFromCatalog
 
         $selectedItems = $items->filter(fn (PackageService $item): bool => ! $item->is_optional || $selectedServiceIds->contains((int) $item->service_id));
         $selectedItems = $this->removeReplacedServices($selectedItems);
-        $childCount = $usesAdultChildDistribution ? (int) $quote->child_count : 0;
-        $this->validateMenuSelections($items, $selectedItems, $childCount, $usesAdultChildDistribution);
+        $this->validateSingleChoiceMenus($selectedItems);
 
         return DB::transaction(function () use ($quote, $packageId, $eventTypeId, $advancePercent, $selectedItems, $data, $adjustmentType, $adjustmentAmount, $adjustmentReason, $promotionPercent): QuoteVersion {
             $lockedQuote = Quote::query()->with(['eventType', 'venueConfiguration'])->lockForUpdate()->findOrFail($quote->id);
@@ -317,6 +519,7 @@ class CreateQuoteVersionFromCatalog
         float $advancePercent,
         Collection $selectedItems,
         ?string $reason = null,
+        array $catalogOverrides = [],
     ): QuoteVersion {
         $quote->loadMissing(['eventType', 'venueConfiguration']);
 
@@ -334,17 +537,33 @@ class CreateQuoteVersionFromCatalog
         ]);
 
         foreach ($selectedItems as $item) {
+            $override = $catalogOverrides[$item->service_id] ?? $catalogOverrides[(string) $item->service_id] ?? [];
             $rate = $this->rateFor($item->service, $packageId, $eventTypeId, $quote->event_date->toDateString());
+            $unitPrice = filled($override['unit_price'] ?? null) ? (float) $override['unit_price'] : ($rate ? (float) $rate->amount : null);
 
-            if (! $rate) {
+            if ($unitPrice === null) {
                 throw ValidationException::withMessages([
                     'data.package_id' => 'Falta una tarifa vigente para '.$item->service->name.'. Revisa el catálogo antes de crear la cotización.',
                 ]);
             }
 
-            $quantity = $this->quantityFor($item, $quote);
+            if ($unitPrice < 0) {
+                throw ValidationException::withMessages([
+                    'data.catalog_items.'.$item->service_id.'.unit_price' => 'El precio no puede ser negativo.',
+                ]);
+            }
+
+            $quantity = filled($override['quantity'] ?? null)
+                ? (float) $override['quantity']
+                : $this->quantityFor($item, $quote);
 
             if ($quantity <= 0) {
+                if (filled($override['quantity'] ?? null)) {
+                    throw ValidationException::withMessages([
+                        'data.catalog_items.'.$item->service_id.'.quantity' => 'La cantidad debe ser mayor que cero.',
+                    ]);
+                }
+
                 continue;
             }
 
@@ -352,7 +571,7 @@ class CreateQuoteVersionFromCatalog
                 'service_id' => $item->service_id,
                 'description_snapshot' => $item->service->name,
                 'quantity' => $quantity,
-                'internal_unit_price' => $rate->amount,
+                'internal_unit_price' => $unitPrice,
                 'line_discount' => 0,
                 'display_quantity_to_customer' => $item->display_quantity,
                 'sort_order' => $item->sort_order,
@@ -418,46 +637,6 @@ class CreateQuoteVersionFromCatalog
         return $items->reject(fn (PackageService $item): bool => $replacedServiceIds->contains((int) $item->service_id))->values();
     }
 
-    /**
-     * @param  Collection<int, PackageService>  $availableItems
-     * @param  Collection<int, PackageService>  $selectedItems
-     */
-    private function validateMenuSelections(
-        Collection $availableItems,
-        Collection $selectedItems,
-        int $childCount,
-        bool $usesAdultChildDistribution,
-    ): void {
-        $requiredGroups = ['adult_entry', 'adult_main'];
-
-        if ($childCount > 0) {
-            $requiredGroups = [...$requiredGroups, 'child_food', 'child_beverage'];
-        }
-
-        foreach ($requiredGroups as $group) {
-            $groupExists = $availableItems->contains(fn (PackageService $item): bool => $item->service->selection_group === $group);
-
-            if (! $groupExists) {
-                continue;
-            }
-
-            $selectedCount = $selectedItems->filter(fn (PackageService $item): bool => $item->service->selection_group === $group)->count();
-
-            if ($selectedCount !== 1) {
-                $label = match ($group) {
-                    'adult_entry' => $usesAdultChildDistribution ? 'una entrada para adultos' : 'una entrada por persona',
-                    'adult_main' => $usesAdultChildDistribution ? 'un plato de fondo para adultos' : 'un plato de fondo por persona',
-                    'child_food' => 'una opción de comida para niños',
-                    'child_beverage' => 'una bebida para niños',
-                };
-
-                throw ValidationException::withMessages([
-                    'data.selected_service_ids' => 'Selecciona exactamente '.$label.'.',
-                ]);
-            }
-        }
-    }
-
     private function quantityFor(PackageService $item, Quote $quote): float
     {
         $totalAttendees = (int) $quote->total_attendees;
@@ -503,5 +682,54 @@ class CreateQuoteVersionFromCatalog
             'Bebidas adultos' => 'Bebidas por persona',
             default => $category,
         };
+    }
+
+    private function categoryOrder(string $category): int
+    {
+        $order = [
+            'LOCAL' => 0,
+            'DECORACION SALON' => 1,
+            'DECORACION CEREMONIA BODA CIVIL' => 2,
+            'MOBILIARIO' => 3,
+            'MENAJERIA' => 4,
+            'CRISTALERIA' => 5,
+            'BEBIDAS' => 6,
+            'PERSONAL DE SERVICIO' => 7,
+            'EXTRAS DEL PAQUETE' => 8,
+            'OTROS SERVICIOS' => 9,
+            'ENTRADA' => 10,
+            'PLATO DE FONDO' => 11,
+            'POSTRE' => 12,
+            'BEBIDAS POR PERSONA' => 13,
+            'BEBIDAS ADULTOS' => 13,
+            'BOCADITOS INFANTILES' => 14,
+            'BEBIDAS INFANTILES' => 15,
+        ];
+
+        return $order[mb_strtoupper($category)] ?? 99;
+    }
+
+    /** @param Collection<int, PackageService> $selectedItems */
+    private function validateSingleChoiceMenus(Collection $selectedItems): void
+    {
+        foreach (['adult_entry' => 'una entrada', 'adult_main' => 'un plato de fondo'] as $group => $label) {
+            if ($selectedItems->filter(fn (PackageService $item): bool => $item->service->selection_group === $group)->count() > 1) {
+                throw ValidationException::withMessages([
+                    'data.selected_service_ids' => 'Puedes seleccionar como máximo '.$label.'.',
+                ]);
+            }
+        }
+    }
+
+    /** @return SupportCollection<int, int> */
+    private function selectedServiceIdsFromData(array $data): SupportCollection
+    {
+        $serviceIds = collect($data['selected_service_ids'] ?? []);
+
+        foreach ((array) ($data['selected_service_groups'] ?? []) as $groupServiceIds) {
+            $serviceIds = $serviceIds->concat((array) $groupServiceIds);
+        }
+
+        return $serviceIds->map(fn (mixed $serviceId): int => (int) $serviceId)->unique()->values();
     }
 }

@@ -74,6 +74,8 @@ class ClientResource extends Resource
             ->columns([
                 TextColumn::make('full_name')->label('Cliente')->searchable()->sortable(),
                 TextColumn::make('mobile')->label('Celular')->searchable(),
+                TextColumn::make('dni_encrypted')->label('DNI')->placeholder('Sin registrar'),
+                TextColumn::make('address_encrypted')->label('Dirección')->placeholder('Sin registrar')->wrap(),
                 TextColumn::make('district')->label('Distrito')->toggleable(),
                 TextColumn::make('client_type')->label('Tipo')->badge()
                     ->formatStateUsing(fn (?string $state): string => $state === 'recurrente' ? 'Recurrente' : 'Nuevo'),

@@ -61,7 +61,7 @@
     </header>
 
     <section class="details" aria-label="Datos del evento">
-        <div class="detail"><span class="label">Cliente</span><span class="value">{{ $quote->inquiry?->client?->full_name ?? '—' }}</span></div>
+        <div class="detail"><span class="label">Cliente</span><span class="value">{{ $quote->client?->full_name ?? $quote->inquiry?->client?->full_name ?? '—' }}</span></div>
         <div class="detail"><span class="label">Tipo de evento</span><span class="value">{{ $eventTypeName ?? '—' }}</span></div>
         <div class="detail"><span class="label">Personas</span><span class="value">{{ $attendeeDescription }}</span></div>
         <div class="detail"><span class="label">Fecha del evento</span><span class="value">{{ $eventDate?->format('d/m/Y') ?? '—' }}</span></div>
@@ -72,6 +72,7 @@
             <div class="detail"><span class="label">Emitida</span><span class="value">{{ $version->sent_at?->format('d/m/Y') ?? '—' }}</span></div>
         @endif
         <div class="detail"><span class="label">Válida hasta</span><span class="value">{{ $version->valid_until?->format('d/m/Y') ?? '—' }}</span></div>
+        <div class="detail"><span class="label">Vigencia de la cotización</span><span class="value">15 días calendario desde su emisión</span></div>
     </section>
 
     @if ($version->package)
@@ -133,7 +134,7 @@
 
     <section class="conditions">
         <strong>Condiciones generales</strong><br>
-        Cotización válida hasta {{ $version->valid_until?->format('d/m/Y') ?? 'la fecha indicada' }}. La reserva de fecha se confirma con el adelanto acordado.
+        Esta cotización tiene una vigencia de 15 días calendario, hasta el {{ $version->valid_until?->format('d/m/Y') ?? 'la fecha indicada' }}. La reserva de fecha se confirma con el adelanto acordado.
     </section>
 
     <footer>Centro de Convenciones Raíces · Cusco</footer>

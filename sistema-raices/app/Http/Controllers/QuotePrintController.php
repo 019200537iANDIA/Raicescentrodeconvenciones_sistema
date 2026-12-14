@@ -14,7 +14,7 @@ class QuotePrintController extends Controller
         abort_unless($version->quote_id === $quote->id, 404);
         abort_unless(in_array($audience, ['customer', 'internal'], true), 404);
 
-        $quote->load(['inquiry.client', 'eventType', 'venueConfiguration']);
+        $quote->load(['client', 'inquiry.client', 'eventType', 'venueConfiguration']);
         $version->load(['package', 'lines.service', 'adjustments.authorizedBy']);
 
         $eventTypeName = $version->event_type_name_snapshot ?? $quote->eventType?->name;
@@ -26,6 +26,38 @@ class QuotePrintController extends Controller
         $attendeeDescription = $usesAdultChildDistribution
             ? $adultCount.' adultos · '.$childCount.' niños ('.$totalAttendees.' personas)'
             : $totalAttendees.' personas';
+        $categoryOrder = array_flip([
+            'LOCAL',
+            'DECORACION SALON',
+            'DECORACION CEREMONIA BODA CIVIL',
+            'MOBILIARIO',
+            'MENAJERIA',
+            'CRISTALERIA',
+            'BEBIDAS',
+            'PERSONAL DE SERVICIO',
+            'EXTRAS DEL PAQUETE',
+            'OTROS SERVICIOS',
+            'ENTRADA',
+            'PLATO DE FONDO',
+            'POSTRE',
+            'BEBIDAS ADULTOS',
+            'BOCADITOS INFANTILES',
+            'BEBIDAS INFANTILES',
+        ]);
+        $linesByCategory = $version->lines
+            ->groupBy(fn ($line): string => $line->service?->category ?? 'Otros servicios')
+            ->map(fn ($lines) => $lines->sort(fn ($first, $second): int => strnatcasecmp(
+                $first->description_snapshot,
+                $second->description_snapshot,
+            ))->values())
+            ->sort(function ($firstLines, $secondLines) use ($categoryOrder): int {
+                $firstCategory = mb_strtoupper((string) ($firstLines->first()?->service?->category ?? 'Otros servicios'));
+                $secondCategory = mb_strtoupper((string) ($secondLines->first()?->service?->category ?? 'Otros servicios'));
+                $firstOrder = $categoryOrder[$firstCategory] ?? 999;
+                $secondOrder = $categoryOrder[$secondCategory] ?? 999;
+
+                return ($firstOrder <=> $secondOrder) ?: strnatcasecmp($firstCategory, $secondCategory);
+            });
 
         return view('quotes.print', [
             'quote' => $quote,
@@ -35,9 +67,7 @@ class QuotePrintController extends Controller
             'eventDate' => $eventDate,
             'attendeeDescription' => $attendeeDescription,
             'usesAdultChildDistribution' => $usesAdultChildDistribution,
-            'linesByCategory' => $version->lines->sortBy('sort_order')->groupBy(
-                fn ($line): string => $line->service?->category ?? 'Otros servicios',
-            ),
+            'linesByCategory' => $linesByCategory,
         ]);
     }
 }

@@ -50,8 +50,7 @@ class Reports extends Page
     private function downloadQuotes(): StreamedResponse
     {
         $query = DB::table('quotes as q')
-            ->leftJoin('inquiries as i', 'i.id', '=', 'q.inquiry_id')
-            ->leftJoin('clients as c', 'c.id', '=', 'i.client_id')
+            ->leftJoin('clients as c', 'c.id', '=', 'q.client_id')
             ->leftJoin('event_types as et', 'et.id', '=', 'q.event_type_id')
             ->leftJoin('quote_versions as qv', function ($join): void {
                 $join->on('qv.quote_id', '=', 'q.id')->where('qv.is_current', true);

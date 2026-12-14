@@ -16,10 +16,31 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class ServiceResource extends Resource
 {
+    private const CATEGORY_OPTIONS = [
+        'LOCAL' => 'Local',
+        'DECORACION SALON' => 'Decoración de salón',
+        'DECORACION CEREMONIA BODA CIVIL' => 'Decoración de ceremonia / boda civil',
+        'MOBILIARIO' => 'Mobiliario',
+        'MENAJERIA' => 'Menajería',
+        'CRISTALERIA' => 'Cristalería',
+        'BEBIDAS' => 'Bebidas',
+        'PERSONAL DE SERVICIO' => 'Personal de servicio',
+        'EXTRAS DEL PAQUETE' => 'Extras del paquete',
+        'OTROS SERVICIOS' => 'Otros servicios',
+        'Entrada' => 'Entrada',
+        'Plato de fondo' => 'Plato de fondo',
+        'Postre' => 'Postre',
+        'Bebidas adultos' => 'Bebidas por persona',
+        'Bocaditos infantiles' => 'Bocaditos infantiles',
+        'Bebidas infantiles' => 'Bebidas infantiles',
+    ];
+
     protected static ?string $model = Service::class;
 
     protected static ?string $modelLabel = 'servicio';
@@ -38,7 +59,8 @@ class ServiceResource extends Resource
     {
         return $schema->components([
             TextInput::make('name')->label('Nombre del servicio')->required()->maxLength(160),
-            TextInput::make('category')->label('Categoría')->required()->maxLength(100),
+            Select::make('category')->label('Categoría')->options(self::categoryOptions())
+                ->searchable()->required(),
             Select::make('selection_group')->label('Grupo de menú')->options([
                 'adult_entry' => 'Entrada para adultos',
                 'adult_main' => 'Plato de fondo para adultos',
@@ -56,8 +78,8 @@ class ServiceResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->columns([
+            TextColumn::make('category')->label('Categoría')->badge()->searchable(),
             TextColumn::make('name')->label('Servicio')->searchable()->sortable(),
-            TextColumn::make('category')->label('Categoría')->searchable()->sortable(),
             TextColumn::make('unit_label')->label('Unidad'),
             TextColumn::make('selection_group')->label('Grupo de menú')->placeholder('—')->formatStateUsing(fn (?string $state): ?string => match ($state) {
                 'adult_entry' => 'Entrada para adultos',
@@ -69,10 +91,20 @@ class ServiceResource extends Resource
                 default => $state,
             })->toggleable(),
             IconColumn::make('is_active')->label('Disponible')->boolean(),
-        ])->recordActions([
+        ])->filters([
+            SelectFilter::make('category')->label('Categoría')->options(self::categoryOptions()),
+        ])->modifyQueryUsing(function (Builder $query): Builder {
+            $categoryCases = collect(array_keys(self::CATEGORY_OPTIONS))
+                ->map(fn (string $category, int $index): string => "WHEN '".str_replace("'", "''", $category)."' THEN {$index}")
+                ->implode(' ');
+
+            return $query->orderByRaw("CASE category {$categoryCases} ELSE 999 END")
+                ->orderBy('category')
+                ->orderBy('name');
+        })->recordActions([
             EditAction::make()->label('Editar'),
             DeleteAction::make()->label('Eliminar'),
-        ])->defaultSort('name');
+        ]);
     }
 
     public static function getPages(): array
@@ -82,5 +114,17 @@ class ServiceResource extends Resource
             'create' => CreateService::route('/create'),
             'edit' => EditService::route('/{record}/edit'),
         ];
+    }
+
+    /** @return array<string, string> */
+    private static function categoryOptions(): array
+    {
+        $options = self::CATEGORY_OPTIONS;
+
+        foreach (Service::query()->whereNotNull('category')->distinct()->pluck('category') as $category) {
+            $options[$category] ??= ucfirst(mb_strtolower($category));
+        }
+
+        return $options;
     }
 }

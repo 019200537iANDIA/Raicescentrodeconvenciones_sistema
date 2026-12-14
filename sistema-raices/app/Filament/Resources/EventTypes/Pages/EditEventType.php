@@ -6,7 +6,7 @@ use App\Filament\Resources\EventTypes\EventTypeResource;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 
-class EditEventType extends EditRecord
+class EditEventType extends \App\Filament\Resources\Pages\EditRecord
 {
     protected static string $resource = EventTypeResource::class;
 

@@ -11,17 +11,22 @@ use App\Models\QuoteVersion;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Support\Str;
 
 class QuoteVersionResource extends Resource
 {
@@ -43,13 +48,15 @@ class QuoteVersionResource extends Resource
     {
         return $schema->components([
             Select::make('quote_id')->label('Cotización de origen')->relationship('quote', 'quote_number')
-                ->getOptionLabelFromRecordUsing(fn (Quote $record): string => $record->inquiry?->client?->full_name.' · '.($record->eventType?->name ?? 'Evento sin definir').' · '.$record->event_date?->format('d/m/Y').' · '.$record->quote_number)
+                ->getOptionLabelFromRecordUsing(fn (Quote $record): string => ($record->client?->full_name ?? $record->inquiry?->client?->full_name ?? 'Cliente sin nombre').' · '.($record->eventType?->name ?? 'Evento sin definir').' · '.$record->event_date?->format('d/m/Y').' · '.$record->quote_number)
                 ->searchable()->preload()->required(fn (string $operation): bool => $operation === 'create')
-                ->live()->disabled(fn (string $operation): bool => $operation === 'edit'),
+                ->live()->afterStateUpdated(fn (Set $set) => $set('selected_service_groups', []))
+                ->disabled(fn (string $operation): bool => $operation === 'edit'),
             Select::make('package_id')->label('Paquete')->options(fn (): array => Package::query()
                 ->where('is_active', true)->orderBy('id')->pluck('description', 'id')->all())
                 ->searchable()->required(fn (string $operation): bool => $operation === 'create')
-                ->live()->disabled(fn (string $operation): bool => $operation === 'edit'),
+                ->live()->afterStateUpdated(fn (Set $set) => $set('selected_service_groups', []))
+                ->disabled(fn (string $operation): bool => $operation === 'edit'),
             TextInput::make('currency_code')->label('Moneda')->length(3)->default('PEN')
                 ->required()->disabled(fn (string $operation): bool => $operation === 'edit'),
             TextInput::make('advance_percent')->label('Adelanto (%)')->numeric()->minValue(10)->maxValue(30)->default(20)->required()
@@ -68,10 +75,8 @@ class QuoteVersionResource extends Resource
                 ->visible(fn (string $operation): bool => $operation === 'create'),
             Textarea::make('adjustment_reason')->label('Motivo y autorización del ajuste')->rows(2)->columnSpanFull()
                 ->visible(fn (string $operation): bool => $operation === 'create'),
-            CheckboxList::make('selected_service_ids')->label('Servicios opcionales y menú')
-                ->options(fn (Get $get): array => self::optionalServiceOptions($get))
-                ->columns(2)->searchable()->live()->visible(fn (string $operation): bool => $operation === 'create')
-                ->helperText('Los servicios incluidos se agregan automáticamente. Selecciona las opciones de menú y los adicionales para esta versión.')
+            Group::make()->schema(fn (Get $get): array => self::optionalServiceFields($get))
+                ->visible(fn (string $operation): bool => $operation === 'create')
                 ->columnSpanFull(),
             Repeater::make('lines')->label('Conceptos y servicios cotizados')->relationship('lines')
                 ->schema([
@@ -87,18 +92,55 @@ class QuoteVersionResource extends Resource
         ])->columns(2);
     }
 
-    /** @return array<string, array<int, string>> */
-    private static function optionalServiceOptions(Get $get): array
+    /** @return array<int, Section|Placeholder> */
+    private static function optionalServiceFields(Get $get): array
     {
         $quote = filled($get('quote_id'))
             ? Quote::query()->with('eventType')->find((int) $get('quote_id'))
             : null;
 
-        return app(CreateQuoteVersionFromCatalog::class)->optionalServiceOptions(
+        if (! $quote || ! filled($get('package_id'))) {
+            return [Placeholder::make('version_service_help')->label('Opcionales')
+                ->content('Selecciona la cotización y el paquete para ver los productos y servicios opcionales por categoría.')];
+        }
+
+        $groups = app(CreateQuoteVersionFromCatalog::class)->optionalServiceOptionGroups(
             filled($get('package_id')) ? (int) $get('package_id') : null,
             $quote?->event_type_id,
             $quote?->event_date?->toDateString(),
         );
+
+        $addOnFields = [];
+        $menuFields = [];
+        $singleChoiceMenus = ['Entrada', 'Plato de fondo'];
+        $menuCategories = [...$singleChoiceMenus, 'Postre', 'Bebida caliente/fría', 'Bebidas por persona', 'Bebidas adultos', 'Bocaditos infantiles', 'Bebidas infantiles'];
+
+        foreach ($groups as $category => $options) {
+            $fieldName = 'selected_service_groups.'.Str::slug($category, '_');
+            $field = in_array($category, $singleChoiceMenus, true)
+                ? Select::make($fieldName)->label($category.' · Opcional (elige como máximo uno)')
+                    ->options($options)->searchable()->placeholder('No agregar')->live()
+                : CheckboxList::make($fieldName)->label($category.' · Opcional')
+                    ->options($options)->columns(2)->searchable()->live()
+                    ->helperText('Marca solo los productos o servicios que deseas agregar a esta versión.');
+
+            if (in_array($category, $menuCategories, true)) {
+                $menuFields[] = $field;
+            } else {
+                $addOnFields[] = $field;
+            }
+        }
+
+        $sections = [];
+        if ($addOnFields !== []) {
+            $sections[] = Section::make('Opcionales del paquete')->schema($addOnFields)->columnSpanFull();
+        }
+        if ($menuFields !== []) {
+            $sections[] = Section::make('Menú de alimentación')->schema($menuFields)->columnSpanFull();
+        }
+
+        return $sections ?: [Placeholder::make('version_service_help')->label('Opcionales')
+            ->content('Este paquete no tiene servicios opcionales vigentes para el tipo de evento y fecha seleccionados.')];
     }
 
     public static function table(Table $table): Table
